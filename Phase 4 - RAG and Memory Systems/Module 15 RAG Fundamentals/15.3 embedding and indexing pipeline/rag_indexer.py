@@ -1,0 +1,111 @@
+import os, json
+import numpy as np
+import chromadb
+from openai import OpenAI
+from pathlib import Path
+from dataclasses import dataclass, field
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# Prioritaskan Sumopod -> OpenRouter -> OpenAI default
+if os.environ.get("SUMOPOD_API_KEY"):
+    api_key = os.environ["SUMOPOD_API_KEY"]
+    base_url = os.environ.get("SUMOPOD_BASE_URL", "https://ai.sumopod.com/v1")
+    default_embed_model = os.environ.get("SUMOPOD_EMBED_MODEL", "text-embedding-3-large")
+elif os.environ.get("OPENROUTER_API_KEY"):
+    api_key = os.environ["OPENROUTER_API_KEY"]
+    base_url = "https://openrouter.ai/api/v1"
+    default_embed_model = "nvidia/llama-nemotron-embed-vl-1b-v2:free"
+else:
+    api_key = os.environ.get("OPENAI_API_KEY")
+    base_url = None
+    default_embed_model = "text-embedding-3-small"
+
+openai_client = OpenAI(api_key=api_key, base_url=base_url)
+
+@dataclass
+class Chunk:
+    text: str
+    doc_id: str
+    chunk_index: int
+    char_start: int
+    char_end: int
+
+# ── Embedding ─────────────────────────────────────────────────────────────────
+def embed_texts(texts: list[str], model: str = default_embed_model) -> list[list[float]]:
+    """Embed a list of texts. Handles batching for large inputs."""
+    BATCH_SIZE = 100  # OpenAI accepts up to 2048 per call; use 100 for safety
+    all_embeddings: list[list[float]] = []
+    for i in range(0, len(texts), BATCH_SIZE):
+        batch = texts[i : i + BATCH_SIZE]
+        response = openai_client.embeddings.create(model=model, input=batch)
+        batch_embeddings = [e.embedding for e in sorted(response.data, key=lambda x: x.index)]
+        all_embeddings.extend(batch_embeddings)
+    return all_embeddings
+
+# ── Indexing pipeline ─────────────────────────────────────────────────────────
+class RAGIndexer:
+    """
+    Builds and manages a ChromaDB collection for RAG retrieval.
+    Accepts pre-chunked Chunk objects, embeds them, and stores with metadata.
+    """
+    def __init__(self, collection_name: str, persist_dir: str = "/tmp/rag_index"):
+        self._client = chromadb.PersistentClient(path=persist_dir)
+        self._collection = self._client.get_or_create_collection(
+            name=collection_name,
+            metadata={"hnsw:space": "cosine"},
+        )
+
+    def index_chunks(self, chunks: list[Chunk], extra_metadata: dict | None = None) -> None:
+        """Embed and store chunks. Skips chunks already present by ID."""
+        new_chunks = []
+        for chunk in chunks:
+            chunk_id = f"{chunk.doc_id}_chunk_{chunk.chunk_index}"
+            existing = self._collection.get(ids=[chunk_id])
+            if not existing["ids"]:
+                new_chunks.append((chunk_id, chunk))
+        if not new_chunks:
+            print("All chunks already indexed.")
+            return
+
+        texts = [c.text for _, c in new_chunks]
+        embeddings = embed_texts(texts)
+        ids = [cid for cid, _ in new_chunks]
+        metadatas = [
+            {
+                "doc_id": c.doc_id,
+                "chunk_index": c.chunk_index,
+                "char_start": c.char_start,
+                "char_end": c.char_end,
+                **(extra_metadata or {}),
+            }
+            for _, c in new_chunks
+        ]
+        self._collection.add(
+            ids=ids,
+            documents=texts,
+            embeddings=embeddings,
+            metadatas=metadatas,
+        )
+        print(f"Indexed {len(new_chunks)} new chunks. Total: {self._collection.count()}")
+
+    def delete_document(self, doc_id: str) -> None:
+        """Remove all chunks belonging to a document."""
+        results = self._collection.get(where={"doc_id": {"$eq": doc_id}})
+        if results["ids"]:
+            self._collection.delete(ids=results["ids"])
+            print(f"Deleted {len(results['ids'])} chunks for doc '{doc_id}'")
+
+    @property
+    def count(self) -> int:
+        return self._collection.count()
+
+if __name__ == "__main__":
+    indexer = RAGIndexer("demo_collection")
+    sample_chunks = [
+        Chunk("RAG connects LLMs to external knowledge bases.", "doc1", 0, 0, 48),
+        Chunk("ChromaDB stores embeddings persistently.", "doc1", 1, 49, 89),
+    ]
+    indexer.index_chunks(sample_chunks)
+    print(f"Total indexed chunks: {indexer.count}")
