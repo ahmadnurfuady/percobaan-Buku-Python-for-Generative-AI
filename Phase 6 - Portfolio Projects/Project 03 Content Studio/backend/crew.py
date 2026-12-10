@@ -1,8 +1,7 @@
 # backend/crew.py
 import os
 from dataclasses import dataclass
-from crewai import Agent, Task, Crew, Process
-from langchain_openai import ChatOpenAI
+from crewai import Agent, Task, Crew, Process, LLM
 from backend.tools import WordCountTool, SEOAnalyserTool, ResearchSummaryTool
 from dotenv import load_dotenv
 
@@ -20,22 +19,23 @@ class ContentBrief:
 
 def build_crew(brief: ContentBrief, model: str = DEFAULT_LLM_MODEL) -> Crew:
     """Assemble a CrewAI crew for a given content brief."""
+    llm_model = model if "/" in model else f"openai/{model}"
     if os.environ.get("SUMOPOD_API_KEY"):
-        llm = ChatOpenAI(
-            model=model,
+        llm = LLM(
+            model=llm_model,
             api_key=os.environ["SUMOPOD_API_KEY"],
             base_url=os.environ.get("SUMOPOD_BASE_URL", "https://ai.sumopod.com/v1"),
             temperature=0.7,
         )
     elif os.environ.get("OPENROUTER_API_KEY"):
-        llm = ChatOpenAI(
-            model=model,
+        llm = LLM(
+            model=llm_model,
             api_key=os.environ["OPENROUTER_API_KEY"],
             base_url="https://openrouter.ai/api/v1",
             temperature=0.7,
         )
     else:
-        llm = ChatOpenAI(model=model, api_key=os.environ.get("OPENAI_API_KEY"), temperature=0.7)
+        llm = LLM(model=llm_model, api_key=os.environ.get("OPENAI_API_KEY"), temperature=0.7)
 
     # ── Tools ─────────────────────────────────────────────────────────────────
     word_count_tool = WordCountTool()

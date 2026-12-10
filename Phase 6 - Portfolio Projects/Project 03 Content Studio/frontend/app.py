@@ -6,6 +6,8 @@ st.set_page_config(page_title="Content Studio", page_icon="✍️", layout="wide
 st.title("✍️ Multi-Agent Content Studio")
 
 BACKEND = os.environ.get("CONTENT_BACKEND_URL", "http://localhost:8000")
+http = requests.Session()
+http.trust_env = False  # bypass system proxy for localhost/127.0.0.1
 
 if "job_id" not in st.session_state:
     st.session_state.job_id = None
@@ -62,7 +64,7 @@ with col_article:
 if generate and topic and keyword:
     st.session_state.job_id = None
     try:
-        resp = requests.post(
+        resp = http.post(
             f"{BACKEND}/jobs",
             json={
                 "topic": topic,
@@ -81,7 +83,7 @@ if generate and topic and keyword:
         # Stream progress
         logs: list[str] = []
         active_step = None
-        with requests.get(
+        with http.get(
             f"{BACKEND}/jobs/{job_id}/stream", stream=True, timeout=300
         ) as stream:
             for line in stream.iter_lines():

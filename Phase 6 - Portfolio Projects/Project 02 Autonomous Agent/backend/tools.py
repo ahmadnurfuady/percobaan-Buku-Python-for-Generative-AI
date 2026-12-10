@@ -1,5 +1,5 @@
 # backend/tools.py
-import math, json, subprocess, tempfile, os, re
+import math, json, subprocess, tempfile, os, re, sys
 from datetime import datetime
 
 # ── Tool registry ─────────────────────────────────────────────────────────────
@@ -72,7 +72,7 @@ def python_repl(code: str) -> str:
         fname = f.name
     try:
         result = subprocess.run(
-            ["python3", fname],
+            [sys.executable, fname],
             capture_output=True,
             text=True,
             timeout=15,

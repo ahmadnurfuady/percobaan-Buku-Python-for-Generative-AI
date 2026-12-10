@@ -1,5 +1,10 @@
 # src/middleware/logging.py
-import logging, json, time, sys, uuid
+import os, sys
+# Hindari shadowing modul standar 'logging' karena nama file ini 'logging.py'
+_this_dir = os.path.dirname(os.path.abspath(__file__))
+sys.path = [p for p in sys.path if os.path.abspath(p or ".") != _this_dir]
+
+import logging, json, time, uuid
 from fastapi import Request, Response
 from typing import Callable, Any
 

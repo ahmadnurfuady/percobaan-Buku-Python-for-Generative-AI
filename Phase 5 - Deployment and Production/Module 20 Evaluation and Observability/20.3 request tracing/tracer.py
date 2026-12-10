@@ -57,7 +57,7 @@ class Tracer:
         finally:
             span.end_time = time.perf_counter()
             self._spans.append(span)
-            log.info("Span completed", extra=span.to_dict())
+            log.info("Span completed", extra={"span": span.to_dict()})
 
     def get_trace(self, trace_id: str) -> list[Span]:
         return [s for s in self._spans if s.trace_id == trace_id]
